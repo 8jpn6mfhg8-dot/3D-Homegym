@@ -1,0 +1,1434 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Homegym 3D Keller-Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://esm.sh/three@0.160.0",
+      "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #f1f5f9;
+      -webkit-font-smoothing: antialiased;
+    }
+    #canvas-container { position: fixed; inset: 0; width: 100vw; height: 100vh; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    .glass {
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .glass-card {
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .custom-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
+    #left-sidebar { transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); z-index: 30; }
+    #left-sidebar.collapsed { transform: translateX(-106%); }
+    #right-panel { transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); z-index: 28; }
+    #right-panel.collapsed { transform: translateX(106%); }
+    input[type="range"] { accent-color: #38bdf8; cursor: pointer; }
+    #toast { transition: opacity 0.22s ease, transform 0.22s ease; }
+    #toast.hidden-toast { opacity: 0; transform: translate(-50%, 14px); pointer-events: none; }
+  </style>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Top Toolbar -->
+  <header class="fixed top-2.5 left-2.5 right-2.5 z-40 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="flex items-center gap-1.5 flex-wrap pointer-events-auto">
+      <button id="btn-toggle-left" class="glass rounded-xl px-3 py-1.5 text-xs font-semibold hover:bg-slate-800 shadow-lg flex items-center gap-1.5">
+        <span>☰</span><span>Katalog</span>
+      </button>
+      <div class="glass rounded-xl p-1 flex items-center gap-0.5 flex-wrap shadow-lg">
+        <button data-cam="door" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-medium hover:bg-slate-700/70 transition">Eingang (Foto)</button>
+        <button data-cam="top" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-medium hover:bg-slate-700/70 transition">Draufsicht</button>
+        <button data-cam="erker" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-medium hover:bg-slate-700/70 transition">Erker & Spiegel</button>
+        <button data-cam="therme" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-medium hover:bg-slate-700/70 transition">Therme & Solax</button>
+        <button data-cam="free" class="cam-btn px-2 py-1 rounded-lg text-[11px] font-medium bg-sky-500 text-slate-950 transition">Freie 3D</button>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 flex-wrap pointer-events-auto">
+      <div class="glass rounded-xl p-1 flex items-center gap-1 shadow-lg text-[11px]">
+        <button id="tog-ceiling" class="px-2 py-1 rounded-lg font-medium bg-slate-700/70 text-slate-200 hover:bg-slate-600 transition">Decke: <b class="text-sky-400">AUTO</b></button>
+        <button id="tog-zones" class="px-2 py-1 rounded-lg font-medium bg-slate-700/70 text-slate-200 hover:bg-slate-600 transition">Sperrzonen: <b class="text-amber-400">AN</b></button>
+        <button id="tog-dims" class="px-2 py-1 rounded-lg font-medium bg-slate-700/70 text-slate-200 hover:bg-slate-600 transition">Maße: <b class="text-sky-400">AN</b></button>
+        <button id="tog-grid" class="px-2 py-1 rounded-lg font-medium bg-slate-700/70 text-slate-200 hover:bg-slate-600 transition">Raster: <b class="text-slate-400">AUS</b></button>
+        <button id="tog-loadzone" class="px-2 py-1 rounded-lg font-medium bg-slate-700/70 text-slate-200 hover:bg-slate-600 transition">Ladezonen: <b class="text-emerald-400">AN</b></button>
+      </div>
+      <button id="btn-toggle-right" class="glass rounded-xl px-3 py-1.5 text-xs font-semibold hover:bg-slate-800 shadow-lg flex items-center gap-1.5">
+        <span>Inspector</span><span>⚙</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Left Collapsible Sidebar: Presets, Floor, Catalog -->
+  <aside id="left-sidebar" class="glass fixed top-14 bottom-2.5 left-2.5 w-[312px] max-w-[88vw] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+    <div class="px-3.5 py-2.5 border-b border-slate-700/70 flex items-center justify-between shrink-0">
+      <div>
+        <h1 class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>Homegym 3D Planer
+        </h1>
+        <p class="text-[10px] text-slate-400 mt-0.5">Erker 130/123/130 · 300 × 540 × 240 cm</p>
+      </div>
+      <button id="btn-close-left" class="text-slate-400 hover:text-white px-1.5 py-0.5 rounded hover:bg-slate-700/60 text-xs">✕</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2.5">
+      <!-- 1-Click Presets -->
+      <details open class="glass-card rounded-xl overflow-hidden">
+        <summary class="px-3 py-2 text-xs font-bold text-sky-300 cursor-pointer select-none flex items-center justify-between hover:bg-slate-700/40">
+          <span>⚡ Fertige 1-Klick-Setups</span>
+          <span class="text-[10px] text-slate-400">8 Presets</span>
+        </summary>
+        <div id="preset-list" class="p-2 space-y-1 border-t border-slate-700/50"></div>
+      </details>
+
+      <!-- Floor Protection Mats & OSB3 -->
+      <details open class="glass-card rounded-xl overflow-hidden">
+        <summary class="px-3 py-2 text-xs font-bold text-slate-100 cursor-pointer select-none flex items-center justify-between hover:bg-slate-700/40">
+          <span>⬛ Boden & Plattform</span>
+          <span id="badge-floor-cost" class="text-[10px] font-semibold text-emerald-400">0,00 €</span>
+        </summary>
+        <div class="p-2.5 space-y-2 border-t border-slate-700/50 text-xs">
+          <select id="sel-mat" class="w-full rounded-lg bg-slate-900 border border-slate-600/80 px-2 py-1.5 text-[11px] text-white focus:outline-none focus:border-sky-400">
+            <option value="none">Keine Matten (Fliesen, 0 cm)</option>
+            <option value="t7_hb">7 m² T-Form (Hornbach 2,0 cm) – 206,93 €</option>
+            <option value="t6_hb">6 m² T-Form (1× Schnitt, 2,0 cm) – 180,94 €</option>
+            <option value="r6_hb">6 m² Rechteck (2×3 m, 2,0 cm) – 180,94 €</option>
+            <option value="r9_hb">9 m² Rechteck (3×3 m, 2,0 cm) – 258,91 €</option>
+            <option value="t7_w18">WARCO XT 1,8 cm (7 m² T-Form)</option>
+            <option value="t7_w28">WARCO XT 2,8 cm (7 m² T-Form)</option>
+          </select>
+          <div id="mat-z-wrap">
+            <div class="flex justify-between text-[10px] text-slate-400">
+              <span>Matten-Offset (Z ab Rückwand)</span>
+              <b id="val-mat-z" class="text-white">45 cm</b>
+            </div>
+            <input id="inp-mat-z" type="range" min="0" max="240" step="5" value="45" class="w-full" />
+          </div>
+          <label class="flex items-start gap-2 text-[11px] text-slate-200 cursor-pointer pt-0.5">
+            <input id="chk-osb-full" type="checkbox" class="accent-sky-400 mt-0.5" />
+            <span>+ OSB3 Plattform (205×135×2,2 cm) <b class="text-slate-400">(+36,28 €)</b></span>
+          </label>
+          <label class="flex items-start gap-2 text-[11px] text-slate-200 cursor-pointer">
+            <input id="chk-osb-pads" type="checkbox" class="accent-sky-400 mt-0.5" />
+            <span>+ 2 halbe OSB3 Pads (102×67,5×2,2 cm) <b class="text-slate-400">(+18,00 €)</b></span>
+          </label>
+        </div>
+      </details>
+
+      <!-- Catalog Categories -->
+      <div id="catalog-container" class="space-y-2"></div>
+
+      <!-- Custom Item Creator -->
+      <details class="glass-card rounded-xl overflow-hidden">
+        <summary class="px-3 py-2 text-xs font-bold text-slate-100 cursor-pointer select-none hover:bg-slate-700/40">
+          ➕ Eigenes Gerät erstellen
+        </summary>
+        <div class="p-2.5 space-y-2 border-t border-slate-700/50 text-[11px]">
+          <input id="cust-name" type="text" value="Eigenes Gerät" placeholder="Name"
+            class="w-full rounded bg-slate-900 border border-slate-600/80 px-2 py-1 text-white" />
+          <div class="grid grid-cols-3 gap-1.5">
+            <label class="text-[10px] text-slate-400">B (cm)<input id="cust-w" type="number" value="100" min="10" max="300" class="w-full mt-0.5 rounded bg-slate-900 border border-slate-600 px-1.5 py-1 text-white" /></label>
+            <label class="text-[10px] text-slate-400">T (cm)<input id="cust-d" type="number" value="80" min="10" max="350" class="w-full mt-0.5 rounded bg-slate-900 border border-slate-600 px-1.5 py-1 text-white" /></label>
+            <label class="text-[10px] text-slate-400">H (cm)<input id="cust-h" type="number" value="120" min="10" max="240" class="w-full mt-0.5 rounded bg-slate-900 border border-slate-600 px-1.5 py-1 text-white" /></label>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="text-[10px] text-slate-400 flex-1">Preis (€)<input id="cust-price" type="number" value="0" min="0" step="10" class="w-full mt-0.5 rounded bg-slate-900 border border-slate-600 px-1.5 py-1 text-white" /></label>
+            <label class="text-[10px] text-slate-400">Farbe<input id="cust-color" type="color" value="#38bdf8" class="block mt-0.5 w-8 h-6 rounded bg-transparent border-0 cursor-pointer" /></label>
+            <button id="btn-add-custom" class="self-end px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px]">+ Rein</button>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <!-- Footer: Save / Export / Import -->
+    <div class="p-2 border-t border-slate-700/70 grid grid-cols-3 gap-1.5 shrink-0 bg-slate-900/60">
+      <button id="btn-export-json" class="py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold">JSON Export</button>
+      <label class="py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold text-center cursor-pointer">
+        JSON Laden<input id="inp-import-json" type="file" accept=".json" class="hidden" />
+      </label>
+      <button id="btn-clear-all" class="py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-[10px] font-semibold text-white">Leeren</button>
+    </div>
+  </aside>
+
+  <!-- Right Panel: Live Budget, Ceiling Check, Inspector & Collisions -->
+  <aside id="right-panel" class="glass fixed top-14 bottom-2.5 right-2.5 w-[290px] max-w-[86vw] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+    <div class="px-3.5 py-2.5 border-b border-slate-700/70 flex items-center justify-between shrink-0">
+      <span class="text-xs font-bold text-white uppercase tracking-wider">Checks & Inspector</span>
+      <button id="btn-close-right" class="text-slate-400 hover:text-white px-1.5 py-0.5 rounded hover:bg-slate-700/60 text-xs">✕</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2.5">
+      <!-- Live Budget Calculator -->
+      <div class="glass-card rounded-xl p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-bold text-slate-200">💰 Live-Budget (Limit 3.000 €)</span>
+          <span id="budget-diff" class="text-[10px] font-bold"></span>
+        </div>
+        <div class="flex items-baseline justify-between">
+          <span id="budget-total" class="text-lg font-extrabold text-white">0,00 €</span>
+          <span id="budget-floor-sub" class="text-[10px] text-slate-400">davon Boden: 0,00 €</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div id="budget-bar" class="h-full bg-emerald-500 transition-all duration-200" style="width: 0%"></div>
+        </div>
+        <label class="flex items-center justify-between text-[10px] text-slate-300 cursor-pointer pt-0.5">
+          <span>30-mm-Verkauf gegenrechnen (−350 €)</span>
+          <input id="chk-sale-30mm" type="checkbox" class="accent-emerald-400" />
+        </label>
+      </div>
+
+      <!-- Live Ceiling Height Check -->
+      <div id="ceiling-box" class="rounded-xl p-2.5 border text-[11px] font-semibold">
+        <div class="flex justify-between"><span>Decken-Check (240 cm)</span><span id="ceil-val">—</span></div>
+        <div id="ceil-detail" class="text-[10px] font-normal opacity-85 mt-0.5">—</div>
+      </div>
+
+      <!-- Global Collision Summary -->
+      <div class="glass-card rounded-xl p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-bold text-slate-200">
+          <span>⚠️ Kollisions-Prüfung</span>
+          <span id="col-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/70 text-emerald-300">OK</span>
+        </div>
+        <div id="col-list" class="space-y-1 text-[10px] max-h-36 overflow-y-auto custom-scroll"></div>
+      </div>
+
+      <!-- Selected Item Inspector -->
+      <div id="inspector-empty" class="glass-card rounded-xl p-3 text-center text-[11px] text-slate-400">
+        Gerät im 3D-Raum anklicken zum Verschieben, Drehen & Prüfen.<br />
+        <span class="text-[10px] opacity-75">Tasten: Pfeile (5 cm), Shift+Pfeile (1 cm), Q/E (±15°), Entf</span>
+      </div>
+
+      <div id="inspector-box" class="hidden glass-card rounded-xl p-2.5 space-y-2 border-sky-500/40">
+        <div class="flex items-start justify-between gap-1">
+          <div class="min-w-0">
+            <div class="text-[9px] uppercase tracking-wider text-sky-400 font-bold">Ausgewählt</div>
+            <div id="sel-name" class="text-xs font-bold text-white leading-tight truncate">—</div>
+            <div id="sel-dims" class="text-[10px] text-slate-300">—</div>
+          </div>
+          <button id="btn-desel" class="text-slate-400 hover:text-white text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70">✕</button>
+        </div>
+
+        <!-- Distances Readout -->
+        <div id="sel-distances" class="grid grid-cols-2 gap-1 text-[10px] bg-slate-900/70 rounded-lg p-1.5"></div>
+
+        <!-- Editable Price -->
+        <label class="flex items-center justify-between text-[11px]">
+          <span class="text-slate-300">Preis (€)</span>
+          <input id="inp-sel-price" type="number" step="1" min="0" class="w-24 rounded bg-slate-900 border border-slate-600 px-2 py-0.5 text-right text-white text-xs" />
+        </label>
+
+        <!-- Position X/Z -->
+        <div class="grid grid-cols-2 gap-2 text-[10px]">
+          <label><span class="text-slate-400">X: <b id="val-x" class="text-white">0</b> cm</span><input id="inp-x" type="range" min="-150" max="150" step="1" class="w-full" /></label>
+          <label><span class="text-slate-400">Z: <b id="val-z" class="text-white">0</b> cm</span><input id="inp-z" type="range" min="0" max="535" step="1" class="w-full" /></label>
+        </div>
+
+        <!-- Rotation -->
+        <div class="space-y-1 text-[10px]">
+          <div class="flex justify-between"><span class="text-slate-400">Drehung</span><b id="val-rot" class="text-white">0°</b></div>
+          <input id="inp-rot" type="range" min="-180" max="180" step="1" class="w-full" />
+          <div class="grid grid-cols-5 gap-1">
+            <button data-rot="-90" class="rot-btn py-1 rounded bg-slate-700 hover:bg-slate-600">-90°</button>
+            <button data-rot="-15" class="rot-btn py-1 rounded bg-slate-700 hover:bg-slate-600">-15°</button>
+            <button data-rotset="0" class="rot-btn py-1 rounded bg-slate-700 hover:bg-slate-600">0°</button>
+            <button data-rot="15" class="rot-btn py-1 rounded bg-slate-700 hover:bg-slate-600">+15°</button>
+            <button data-rot="90" class="rot-btn py-1 rounded bg-slate-700 hover:bg-slate-600">+90°</button>
+          </div>
+        </div>
+
+        <!-- Bench Angle (only for benches) -->
+        <div id="sel-bench-wrap" class="hidden space-y-1 text-[10px] bg-slate-900/60 p-1.5 rounded-lg">
+          <div class="flex justify-between"><span class="text-slate-300">Rückenlehne</span><b id="val-bench-ang" class="text-sky-300">0°</b></div>
+          <input id="inp-bench-ang" type="range" min="0" max="80" step="5" value="0" class="w-full" />
+          <div class="grid grid-cols-5 gap-1">
+            <button data-bang="0" class="bang-btn py-0.5 rounded bg-slate-700 hover:bg-slate-600">0°</button>
+            <button data-bang="30" class="bang-btn py-0.5 rounded bg-slate-700 hover:bg-slate-600">30°</button>
+            <button data-bang="45" class="bang-btn py-0.5 rounded bg-slate-700 hover:bg-slate-600">45°</button>
+            <button data-bang="60" class="bang-btn py-0.5 rounded bg-slate-700 hover:bg-slate-600">60°</button>
+            <button data-bang="80" class="bang-btn py-0.5 rounded bg-slate-700 hover:bg-slate-600">80°</button>
+          </div>
+        </div>
+
+        <label class="flex items-center justify-between text-[10px] text-slate-300 cursor-pointer">
+          <span>Am 5-cm-Raster einrasten</span>
+          <input id="chk-snap" type="checkbox" checked class="accent-sky-400" />
+        </label>
+
+        <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+          <button id="btn-dup" class="py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-semibold">Duplizieren</button>
+          <button id="btn-del" class="py-1.5 rounded-lg bg-rose-600/85 hover:bg-rose-500 text-[11px] font-semibold text-white">Löschen</button>
+        </div>
+      </div>
+
+      <!-- Placed Objects List -->
+      <div class="glass-card rounded-xl p-2 space-y-1">
+        <div class="text-[10px] font-bold text-slate-300 px-1">Im Raum platziert (<span id="placed-count">0</span>)</div>
+        <div id="placed-list" class="space-y-1 max-h-40 overflow-y-auto custom-scroll"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden-toast fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-2xl border-sky-400/50">OK</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. EXACT ROOM GEOMETRY CONSTANTS (meters)
+    // =========================================================================
+    const ROOM_H = 2.40;
+    const ROOM_L = 5.40;
+    const ROOM_HALF_W = 1.50;
+    // Exact asymmetrical Erker polygon (counter-clockwise)
+    const ROOM_POLY = [
+      new THREE.Vector2(-0.65, 0.00), // 0: Back-left (130 cm back wall)
+      new THREE.Vector2( 0.65, 0.00), // 1: Back-right
+      new THREE.Vector2( 1.50, 0.98), // 2: Right slant end (sqrt(0.85^2+0.98^2)=1.30m)
+      new THREE.Vector2( 1.50, 5.40), // 3: Door wall right
+      new THREE.Vector2(-1.50, 5.40), // 4: Door wall left
+      new THREE.Vector2(-1.50, 0.89), // 5: Left slant end (sqrt(0.85^2+0.89^2)=1.23m)
+    ];
+
+    // Architectural Obstacles for exact collision checking (3D AABBs)
+    const ARCH_OBSTACLES = [
+      { name: 'Röhrl über Spiegel (20 cm, y=1,98m)', minX: -1.48, maxX: -1.05, minZ: 0.45, maxZ: 0.88, minY: 1.88, maxY: 2.40 },
+      { name: 'Steckdosen links (10 cm)', minX: -1.50, maxX: -1.39, minZ: 1.12, maxZ: 1.38, minY: 1.02, maxY: 1.30 },
+      { name: 'Gelbes Ventil (rechte Schräge)', minX: 1.02, maxX: 1.28, minZ: 0.46, maxZ: 0.72, minY: 1.15, maxY: 1.42 },
+      { name: 'Steckdose rechts (10 cm)', minX: 1.39, maxX: 1.50, minZ: 2.12, maxZ: 2.28, minY: 1.45, maxY: 1.65 },
+      { name: 'Solax Wechselrichter (20 cm)', minX: 1.28, maxX: 1.50, minZ: 3.82, maxZ: 4.38, minY: 1.15, maxY: 2.25 },
+      { name: 'Holzkasten links (35 cm tief)', minX: -1.50, maxX: -1.15, minZ: 3.55, maxZ: 5.40, minY: 0.00, maxY: 2.15 },
+      { name: 'Heiztherme rechts (62 cm tief)', minX: 0.88, maxX: 1.50, minZ: 4.75, maxZ: 5.40, minY: 0.00, maxY: 1.88 },
+    ];
+
+    // =========================================================================
+    // 2. COMPLETE EQUIPMENT CATALOG (all models from all chats)
+    // =========================================================================
+    const CATALOG = [
+      {
+        title: '🏆 Top-Empfehlungen & Favoriten',
+        open: true,
+        items: [
+          { id: 'taurus_ms35', kind: 'station', name: 'Taurus MS35 Pro Multi Smith', frameW: 126, w: 201, d: 148, h: 224, hasSmith: true, stackCount: 2, price: 2499, color: '#1e293b', accent: '#dc2626', note: '2×90 kg (1:1), Smith, Fitshop Wien' },
+          { id: 'atx_660', kind: 'station', name: 'ATX® Power Rack 660', frameW: 120, w: 120, d: 190, h: 215, hasSmith: false, stackCount: 1, price: 1499, color: '#18181b', accent: '#f97316', note: '1×115 kg, Erker-fit (120 cm!), 215 cm hoch' },
+          { id: 'bodycraft_sg1', kind: 'station', name: 'BodyCraft Super Gym SG1', frameW: 125, w: 183, d: 166, h: 212, hasSmith: false, hasDualArms: true, stackCount: 1, price: 2299, color: '#27272a', accent: '#38bdf8', note: '1×90 kg (1:1/2:1), Smith +999 €, 212 cm hoch' },
+          { id: 'force_g4', kind: 'station', name: 'Force USA G4 All-In-One', frameW: 126, w: 192, d: 154, h: 220, hasSmith: true, stackCount: 2, price: 2196, color: '#18181b', accent: '#ef4444', note: '2×77 kg (2:1), Smith, Bodyfit Linz' },
+          { id: 'atletica_r7_224', kind: 'station', name: 'ATLETICA R7 Daemon (224 cm)', frameW: 122, w: 188, d: 191, h: 224, hasSmith: true, stackCount: 1, price: 1848.90, color: '#202024', accent: '#eab308', note: '1×95 kg, Smith, Erker-fit (inkl. AT-Versand)' },
+          { id: 'atletica_r7_204', kind: 'station', name: 'ATLETICA R7 Daemon (204 cm)', frameW: 122, w: 188, d: 191, h: 204, hasSmith: true, stackCount: 1, price: 1848.90, color: '#202024', accent: '#eab308', note: '1×95 kg, extra Kopffreiheit (204 cm)' },
+          { id: 'decathlon_900', kind: 'station', name: 'Decathlon Power Rack 900', frameW: 122, w: 175, d: 166, h: 222, hasSmith: false, stackCount: 0, plateLoad: true, price: 499.89, color: '#27272a', accent: '#0284c7', note: 'Plate-Load (28/50 mm), H: 216–222 cm' },
+        ],
+      },
+      {
+        title: '🔄 Weitere 5 Alternativen',
+        open: false,
+        items: [
+          { id: 'atx_srx650', kind: 'station', name: 'ATX® SRX-650', frameW: 120, w: 199, d: 157.5, h: 220, hasSmith: true, stackCount: 2, price: 2699, color: '#1e1e1e', accent: '#f97316', note: '2×90 kg (2:1), Linear-Smith' },
+          { id: 'ts_b200_v3', kind: 'station', name: 'Titanium Strength B200 V3', frameW: 132, w: 210, d: 175, h: 212, hasSmith: true, stackCount: 2, price: 2888, color: '#171717', accent: '#dc2626', note: '2×100 kg (2:1), sehr breit (210 cm)' },
+          { id: 'ts_ft3_v2', kind: 'station', name: 'Titanium Strength FT3 V2', frameW: 126, w: 197.5, d: 129, h: 218, hasSmith: true, stackCount: 2, price: 2888, color: '#1c1917', accent: '#b91c1c', note: '2×72,5 kg (2:1), sehr kurz (129 cm tief)' },
+          { id: 'toorx_asx4000', kind: 'station', name: 'TOORX ASX-4000', frameW: 125, w: 193.8, d: 151.6, h: 216.7, hasSmith: true, stackCount: 2, price: 2471, color: '#1e293b', accent: '#f59e0b', note: '2×90 kg, Functional Trainer + Smith' },
+          { id: 'atx_fsr600', kind: 'station', name: 'ATX® Cable Half Rack FSR-600', frameW: 120, w: 189, d: 128.2, h: 220, hasSmith: false, hasDualArms: true, stackCount: 2, price: 2299, color: '#1e1e1e', accent: '#fb923c', note: '2×90 kg (2:1), ohne Smith' },
+        ],
+      },
+      {
+        title: '⭐ Spezial- & Bonus-Modelle',
+        open: false,
+        items: [
+          { id: 'bodycraft_f430', kind: 'station', name: 'BodyCraft BC-F430-RFT', frameW: 150, w: 150, d: 150, h: 212, hasSmith: false, hasDualArms: true, stackCount: 2, price: 2799, color: '#334155', accent: '#38bdf8', note: 'Geschlossener Cage, 2×90 kg' },
+          { id: 'bodycraft_sg2', kind: 'station', name: 'BodyCraft Super Gym SG2', frameW: 129, w: 129, d: 81, h: 211, hasSmith: false, hasDualArms: true, stackCount: 2, price: 2499, color: '#334155', accent: '#0ea5e9', note: 'Kompakter Doppelzug, ohne LH-Ablagen' },
+          { id: 'taurus_ms40_open', kind: 'station', name: 'Taurus MS40 Pro (offen)', frameW: 120, w: 120, d: 125, h: 220, hasSmith: true, stackCount: 2, price: 3299, color: '#1f2937', accent: '#e11d48', note: 'Klappbar, komplett Erker-tauglich!' },
+          { id: 'taurus_ms40_fold', kind: 'station', name: 'Taurus MS40 Pro (geklappt)', frameW: 120, w: 120, d: 60, h: 220, hasSmith: true, stackCount: 2, price: 3299, color: '#1f2937', accent: '#e11d48', note: 'Zusammengeklappt nur 60 cm tief' },
+          { id: 'taurus_ms45', kind: 'station', name: 'Taurus MS45 Pro E-Multi', frameW: 120, w: 135, d: 158, h: 225, hasSmith: true, stackCount: 0, price: 1999, color: '#111827', accent: '#f59e0b', note: 'Digitaler E-Widerstand, 225 cm hoch' },
+          { id: 'sqmize_s955', kind: 'station', name: 'SQMIZE Bison SQ-S955-90', frameW: 127, w: 200, d: 167, h: 218, hasSmith: true, stackCount: 2, price: 2999.95, color: '#1e293b', accent: '#0ea5e9', note: '2×90 kg, Half Rack + Linear-Smith' },
+          { id: 'atx_mr500', kind: 'station', name: 'ATX® Power Smith MR500', frameW: 118, w: 193, d: 113.5, h: 215, hasSmith: true, stackCount: 2, price: 0, color: '#1e1e1e', accent: '#fb923c', note: 'Coming soon — super Erker-Maße!' },
+          { id: 'atx_780', kind: 'station', name: 'ATX® Power Rack 780 2.0', frameW: 122, w: 208, d: 211.5, h: 227.6, hasSmith: true, stackCount: 1, price: 2249, color: '#18181b', accent: '#f97316', note: '1×125 kg, sehr tief & hoch (227,6 cm!)' },
+          { id: 'ritfit_m1', kind: 'station', name: 'RitFit M1 Pro (120-kg-Block)', frameW: 121, w: 201, d: 160, h: 216.7, hasSmith: true, stackCount: 2, price: 2099.99, color: '#1f2937', accent: '#ef4444', note: 'DE-Shop, empf. Decke 244 cm!' },
+          { id: 'force_g3', kind: 'station', name: 'Force USA G3 (Plate-Load)', frameW: 124, w: 198, d: 136, h: 220, hasSmith: true, stackCount: 0, plateLoad: true, price: 1911, color: '#18181b', accent: '#dc2626', note: 'Plate-Load Doppelzug + Smith' },
+        ],
+      },
+      {
+        title: '💪 Verstellbare Kurzhanteln',
+        open: true,
+        items: [
+          { id: 'bg_41_stand', kind: 'dumbbell', hasStand: true, w: 85, d: 55, h: 86, standH: 65, finish: 'chrome', name: 'BrainGain SmartBells Pro 41,5 kg + Ständer', price: 868, note: 'Bundle m. Bank: 998 €! Ständer 65 cm' },
+          { id: 'bg_41_floor', kind: 'dumbbell', hasStand: false, w: 54, d: 50, h: 21.5, finish: 'chrome', name: 'BrainGain Pro 41,5 kg (Paar, Boden)', price: 699, note: 'Chrom, 26 Stufen (4–41,5 kg)' },
+          { id: 'bg_32_floor', kind: 'dumbbell', hasStand: false, w: 54, d: 46, h: 21.5, finish: 'chrome', name: 'BrainGain Pro 32,5 kg (Paar, Boden)', price: 579, note: 'Chrom, 20 Stufen (4–32,5 kg)' },
+          { id: 'bg_23_floor', kind: 'dumbbell', hasStand: false, w: 54, d: 32, h: 21.5, finish: 'chrome', name: 'BrainGain Pro 23,5 kg (Paar, Boden)', price: 469, note: 'Chrom, 14 Stufen (4–23,5 kg)' },
+          { id: 'ts_35_stand', kind: 'dumbbell', hasStand: true, w: 76, d: 55, h: 85, standH: 68, finish: 'black', name: 'Taurus Selectabell Pro 35 kg + Ständer', price: 598, note: '4,5–35 kg Paar + Ständer (68 cm)' },
+          { id: 'ts_22_floor', kind: 'dumbbell', hasStand: false, w: 42, d: 34.4, h: 17.8, finish: 'black', name: 'Taurus Selectabell 22,5 kg (Paar, Boden)', price: 398, note: '4,5–22,5 kg, kompakte Länge' },
+          { id: 'ts_22_stand', kind: 'dumbbell', hasStand: true, w: 58, d: 46, h: 77, standH: 60, finish: 'black', name: 'Taurus Selectabell 22,5 kg + Ständer', price: 398, note: 'Ständerhöhe ca. 77 cm' },
+          { id: 'bf_552i', kind: 'dumbbell', hasStand: false, w: 48, d: 43, h: 22.8, finish: 'black', name: 'Bowflex SelectTech 552i (Paar)', price: 220, note: 'Willhaben-Check (2–24 kg)' },
+        ],
+      },
+      {
+        title: '🪑 Hantelbänke (verstellbar)',
+        open: false,
+        items: [
+          { id: 'bg_bench', kind: 'bench', w: 55, d: 120, h: 45, price: 130, color: '#111827', accent: '#38bdf8', name: 'BrainGain Hantelbank (Bundle)', note: '9 Winkel, max. 450 kg (169 € einzeln)' },
+          { id: 'taurus_b900', kind: 'bench', w: 47, d: 140, h: 51, price: 299, color: '#1e293b', accent: '#ef4444', name: 'Taurus Hantelbank B900', note: 'Rollbar, max. 300 kg' },
+          { id: 'dec_b900', kind: 'bench', w: 51, d: 141, h: 41, price: 159.99, color: '#27272a', accent: '#38bdf8', name: 'Decathlon Hantelbank 900', note: 'Klappbar, mit Rollen, max. 300 kg' },
+        ],
+      },
+      {
+        title: '🔩 Langhanteln & Bestand',
+        open: false,
+        items: [
+          { id: 'oly_bar', kind: 'barbell', w: 220, d: 45, h: 45, price: 503, loadZone: 45, name: '50-mm Olympia-LH + Bumper (220 cm)', note: 'Stange 199 € + ~85 kg Bumper + Clips' },
+          { id: 'ez_bar', kind: 'ezbar', w: 120, d: 20, h: 20, price: 0, name: '30-mm SZ-Stange (Bestand)', note: 'Vorhanden (behalten)' },
+          { id: 'kb_12', kind: 'kettlebell', w: 22, d: 22, h: 28, price: 0, color: '#1e293b', name: 'Kettlebell 12 kg (Bestand)', note: 'Vorhanden (behalten)' },
+          { id: 'kb_18', kind: 'kettlebell', w: 24, d: 24, h: 30, price: 0, color: '#0f172a', name: 'Kettlebell 18 kg (BrainGain)', note: 'Optional aus Ultimate Set' },
+        ],
+      },
+    ];
+
+    const FLAT_CATALOG = {};
+    CATALOG.forEach(c => c.items.forEach(it => { FLAT_CATALOG[it.id] = it; }));
+
+    const MAT_LAYOUTS = {
+      none: { label: 'Keine Matten', thick: 0, price: 0, rects: [], color: '#1e2329' },
+      t7_hb: { label: '7 m² T-Form (Hornbach 2,0 cm)', thick: 0.020, price: 206.93, rects: [{ x: 0, z: 1.0, w: 2.0, d: 2.0 }, { x: 0, z: 2.5, w: 3.0, d: 1.0 }], color: '#1e2228' },
+      t6_hb: { label: '6 m² T-Form (1× Schnitt, 2,0 cm)', thick: 0.020, price: 180.94, rects: [{ x: 0, z: 0.75, w: 2.0, d: 1.5 }, { x: 0, z: 2.0, w: 3.0, d: 1.0 }], color: '#1e2228' },
+      r6_hb: { label: '6 m² Rechteck (2×3 m, 2,0 cm)', thick: 0.020, price: 180.94, rects: [{ x: 0, z: 1.5, w: 2.0, d: 3.0 }], color: '#1e2228' },
+      r9_hb: { label: '9 m² Rechteck (3×3 m, 2,0 cm)', thick: 0.020, price: 258.91, rects: [{ x: 0, z: 1.5, w: 3.0, d: 3.0 }], color: '#1e2228' },
+      t7_w18: { label: 'WARCO XT 1,8 cm (7 m² T-Form)', thick: 0.018, price: 180.00, rects: [{ x: 0, z: 1.0, w: 2.0, d: 2.0 }, { x: 0, z: 2.5, w: 3.0, d: 1.0 }], color: '#2b3038' },
+      t7_w28: { label: 'WARCO XT 2,8 cm (7 m² T-Form)', thick: 0.028, price: 180.00, rects: [{ x: 0, z: 1.0, w: 2.0, d: 2.0 }, { x: 0, z: 2.5, w: 3.0, d: 1.0 }], color: '#2b3038' },
+    };
+
+    const PRESETS = [
+      {
+        id: 'weg_a', name: 'Weg A: ATX 660 + BrainGain 41,5 kg', sub: '~3.000 € · Erker-Fit!',
+        mat: 't7_hb', matZ: 0.45, osbFull: true, osbPads: false,
+        items: [
+          { id: 'atx_660', x: 0, z: 1.05, rot: 0 },
+          { id: 'bg_bench', x: 0, z: 2.15, rot: 0, benchAng: 0 },
+          { id: 'bg_41_stand', x: -1.02, z: 1.85, rot: 90 },
+          { id: 'oly_bar', x: 0, z: 3.05, rot: 0 },
+          { id: 'kb_12', x: 1.05, z: 1.45, rot: 0 },
+          { id: 'ez_bar', x: 1.15, z: 2.55, rot: 90 },
+        ],
+      },
+      {
+        id: 'weg_b', name: 'Weg B: Decathlon 900 + BrainGain', sub: '~1.741 € · max. Puffer',
+        mat: 't7_hb', matZ: 0.45, osbFull: true, osbPads: false,
+        items: [
+          { id: 'decathlon_900', x: 0, z: 1.05, rot: 0 },
+          { id: 'bg_bench', x: 0, z: 2.25, rot: 0, benchAng: 0 },
+          { id: 'bg_41_stand', x: -1.02, z: 2.10, rot: 90 },
+          { id: 'oly_bar', x: 0, z: 3.10, rot: 0 },
+        ],
+      },
+      {
+        id: 'ms35', name: 'Taurus MS35 Pro + Selectabell Pro', sub: 'Vor Erker wegen 201 cm Smith',
+        mat: 't7_hb', matZ: 0.90, osbFull: true, osbPads: false,
+        items: [
+          { id: 'taurus_ms35', x: 0, z: 1.72, rot: 0 },
+          { id: 'taurus_b900', x: 0, z: 2.70, rot: 0, benchAng: 0 },
+          { id: 'ts_35_stand', x: -1.05, z: 3.00, rot: 90 },
+          { id: 'oly_bar', x: 0, z: 3.50, rot: 0 },
+        ],
+      },
+      {
+        id: 'force_g4', name: 'Force USA G4 + BrainGain', sub: 'Smith + 2×77 kg (Linz)',
+        mat: 't7_hb', matZ: 0.85, osbFull: false, osbPads: true,
+        items: [
+          { id: 'force_g4', x: 0, z: 1.65, rot: 0 },
+          { id: 'bg_bench', x: 0, z: 2.60, rot: 0, benchAng: 0 },
+          { id: 'bg_41_stand', x: -1.02, z: 2.85, rot: 90 },
+          { id: 'oly_bar', x: 0, z: 3.40, rot: 0 },
+        ],
+      },
+      {
+        id: 'sg1', name: 'BodyCraft SG1 + BrainGain', sub: '212 cm hoch · viel Kopffreiheit',
+        mat: 't7_hb', matZ: 0.70, osbFull: false, osbPads: false,
+        items: [
+          { id: 'bodycraft_sg1', x: 0, z: 1.60, rot: 0 },
+          { id: 'bg_bench', x: 0, z: 2.55, rot: 0, benchAng: 0 },
+          { id: 'bg_41_stand', x: -1.02, z: 2.40, rot: 90 },
+        ],
+      },
+      {
+        id: 'r7', name: 'ATLETICA R7 Daemon (Erker-Fit)', sub: '122 cm Rahmen tief im Erker',
+        mat: 't7_hb', matZ: 0.45, osbFull: true, osbPads: false,
+        items: [
+          { id: 'atletica_r7_224', x: 0, z: 1.05, rot: 0 },
+          { id: 'bg_bench', x: 0, z: 2.35, rot: 0, benchAng: 0 },
+          { id: 'bg_41_stand', x: -1.02, z: 2.25, rot: 90 },
+        ],
+      },
+      {
+        id: 'srx650', name: 'ATX® SRX-650 Alternative', sub: '2×90 kg + Linear-Smith',
+        mat: 't7_hb', matZ: 0.75, osbFull: true, osbPads: false,
+        items: [
+          { id: 'atx_srx650', x: 0, z: 1.65, rot: 0 },
+          { id: 'taurus_b900', x: 0, z: 2.65, rot: 0, benchAng: 0 },
+          { id: 'ts_35_stand', x: -1.05, z: 2.75, rot: 90 },
+        ],
+      },
+      {
+        id: 'empty', name: 'Leerer Keller (nur Raum)', sub: 'Ohne Geräte & Matten',
+        mat: 'none', matZ: 0.45, osbFull: false, osbPads: false,
+        items: [],
+      },
+    ];
+
+    // =========================================================================
+    // 3. APP STATE
+    // =========================================================================
+    const STORAGE_KEY = 'homegym_3d_vollausbau_v2';
+    const state = {
+      mat: 't7_hb',
+      matZ: 0.45,
+      osbFull: true,
+      osbPads: false,
+      sale30mm: false,
+      ceilingMode: 'AUTO', // AUTO | ON | OFF
+      showZones: true,
+      showDims: true,
+      showGrid: false,
+      showLoadZones: true,
+      snap5cm: true,
+      items: [],
+      selectedUid: null,
+      nextUid: 1,
+    };
+
+    // =========================================================================
+    // 4. PROCEDURAL CANVAS TEXTURES
+    // =========================================================================
+    function makeTileTex() {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#c9ccd1'; ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 4500; i++) {
+        const v = 188 + (Math.random() * 26 | 0);
+        ctx.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
+      }
+      ctx.strokeStyle = '#9aa0a8'; ctx.lineWidth = 4;
+      for (let i = 0; i <= 3; i++) {
+        const p = (i * 512) / 3;
+        ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 512); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(512, p); ctx.stroke();
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 5.4);
+      return t;
+    }
+    function makePlasterTex() {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ecebe6'; ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 2400; i++) {
+        const v = 228 + (Math.random() * 18 | 0);
+        ctx.fillStyle = `rgb(${v},${v - 1},${v - 4})`;
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+      return t;
+    }
+    function makeWoodTex() {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#8d5220'; ctx.fillRect(0, 0, 512, 512);
+      for (let x = 0; x < 512; x += 2) {
+        const w = Math.sin(x * 0.08) * 14 + Math.random() * 10;
+        ctx.fillStyle = `rgb(${(140 + w)|0},${(80 + w*0.6)|0},${(28 + w*0.3)|0})`;
+        ctx.fillRect(x, 0, 2, 512);
+      }
+      return new THREE.CanvasTexture(c);
+    }
+    function makeOsbTex() {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#c49a52'; ctx.fillRect(0, 0, 256, 256);
+      const cols = ['#b3863d', '#d3ab65', '#9e7230', '#dfb975'];
+      for (let i = 0; i < 650; i++) {
+        ctx.save();
+        ctx.translate(Math.random() * 256, Math.random() * 256);
+        ctx.rotate(Math.random() * Math.PI);
+        ctx.fillStyle = cols[i % cols.length];
+        ctx.fillRect(-10, -3, 18 + Math.random() * 14, 4 + Math.random() * 5);
+        ctx.restore();
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+      return t;
+    }
+    function makeRubberTex() {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#1f2329'; ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 3200; i++) {
+        const v = 24 + (Math.random() * 28 | 0);
+        ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+      }
+      ctx.strokeStyle = '#101216'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, 252, 252);
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    }
+    function makeDartTex() {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(128, 128, 124, 0, Math.PI * 2); ctx.fill();
+      for (let i = 0; i < 20; i++) {
+        const a0 = (i / 20) * Math.PI * 2, a1 = ((i + 1) / 20) * Math.PI * 2;
+        ctx.fillStyle = i % 2 === 0 ? '#18181b' : '#f1f5f9';
+        ctx.beginPath(); ctx.moveTo(128, 128); ctx.arc(128, 128, 96, a0, a1); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#16a34a';
+        ctx.beginPath(); ctx.moveTo(128, 128); ctx.arc(128, 128, 102, a0, a1);
+        ctx.lineTo(128 + Math.cos(a1) * 90, 128 + Math.sin(a1) * 90);
+        ctx.arc(128, 128, 90, a1, a0, true); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#16a34a'; ctx.beginPath(); ctx.arc(128, 128, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.arc(128, 128, 8, 0, Math.PI * 2); ctx.fill();
+      return new THREE.CanvasTexture(c);
+    }
+    function makeSolaxTex() {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 384;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 256, 384);
+      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, 248, 376);
+      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 42px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('SOLAX', 128, 118);
+      ctx.font = 'bold 16px sans-serif'; ctx.fillStyle = '#64748b'; ctx.fillText('POWER', 128, 142);
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(78, 175, 100, 125);
+      ctx.fillStyle = '#22c55e'; ctx.fillRect(92, 195, 72, 28);
+      return new THREE.CanvasTexture(c);
+    }
+    function makeTextSprite(text, bg = 'rgba(15,23,42,0.85)', fg = '#f8fafc', border = '#38bdf8') {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg; ctx.strokeStyle = border; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.roundRect(6, 10, 244, 44, 12); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = fg; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 33);
+      const tex = new THREE.CanvasTexture(c);
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      spr.scale.set(0.62, 0.155, 1);
+      spr.renderOrder = 10;
+      return spr;
+    }
+
+    // =========================================================================
+    // 5. THREE.JS SCENE & LIGHTING
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0f172a');
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 50);
+    camera.position.set(-0.2, 3.6, 7.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 1.05, 2.2);
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 0.6;
+    controls.maxDistance = 16;
+
+    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x475569, 0.85));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.55);
+    dirLight.position.set(2.2, 6.2, 4.2);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.camera.left = -4.5; dirLight.shadow.camera.right = 4.5;
+    dirLight.shadow.camera.top = 4.5; dirLight.shadow.camera.bottom = -4.5;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const led1 = new THREE.PointLight(0xffffff, 0.6, 9, 1.4); led1.position.set(0, 2.25, 1.6); scene.add(led1);
+    const led2 = new THREE.PointLight(0xffffff, 0.6, 9, 1.4); led2.position.set(0, 2.25, 3.2); scene.add(led2);
+
+    const roomGroup = new THREE.Group();
+    const ceilingGroup = new THREE.Group();
+    const zonesGroup = new THREE.Group();
+    const dimsGroup = new THREE.Group();
+    const floorMatGroup = new THREE.Group();
+    const itemsGroup = new THREE.Group();
+    const gridHelper = new THREE.GridHelper(8, 32, 0x38bdf8, 0x475569);
+    gridHelper.position.set(0, 0.004, 2.7);
+    gridHelper.visible = false;
+    scene.add(roomGroup, ceilingGroup, zonesGroup, dimsGroup, floorMatGroup, itemsGroup, gridHelper);
+
+    const wallsFront = [];
+    const texRubber = makeRubberTex();
+    const texOsb = makeOsbTex();
+
+    // =========================================================================
+    // 6. BUILD ROOM & REALISTIC OBSTACLES
+    // =========================================================================
+    function buildRoom() {
+      const matFloor = new THREE.MeshStandardMaterial({ map: makeTileTex(), roughness: 0.62 });
+      const matWall = new THREE.MeshStandardMaterial({ map: makePlasterTex(), roughness: 0.9, side: THREE.DoubleSide });
+      const matSkirt = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.6 });
+      const matPipeW = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 });
+      const matPipeG = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.25 });
+      const matCopper = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.28, metalness: 0.85 });
+      const matWood = new THREE.MeshStandardMaterial({ map: makeWoodTex(), roughness: 0.45 });
+
+      // Floor polygon
+      const floorShape = new THREE.Shape();
+      floorShape.moveTo(ROOM_POLY[0].x, -ROOM_POLY[0].y);
+      for (let i = 1; i < ROOM_POLY.length; i++) floorShape.lineTo(ROOM_POLY[i].x, -ROOM_POLY[i].y);
+      floorShape.closePath();
+      const fGeo = new THREE.ShapeGeometry(floorShape);
+      const floor = new THREE.Mesh(fGeo, matFloor);
+      floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+      roomGroup.add(floor);
+
+      // Ceiling + 2 LED Tubes
+      const ceil = new THREE.Mesh(fGeo.clone(), new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.95, side: THREE.DoubleSide }));
+      ceil.rotation.x = Math.PI / 2; ceil.position.y = ROOM_H;
+      ceilingGroup.add(ceil);
+      [1.60, 3.20].forEach(z => {
+        const tube = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.045, 1.00), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.5 }));
+        tube.position.set(0, ROOM_H - 0.025, z);
+        ceilingGroup.add(tube);
+      });
+
+      // Walls + 8 cm skirting
+      const addWall = (p1, p2, isFront = false) => {
+        const dx = p2.x - p1.x, dz = p2.y - p1.y;
+        const len = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
+        const w = new THREE.Mesh(new THREE.BoxGeometry(len, ROOM_H, 0.05), matWall);
+        w.position.set((p1.x + p2.x) / 2, ROOM_H / 2, (p1.y + p2.y) / 2);
+        w.rotation.y = -ang; w.receiveShadow = true;
+        roomGroup.add(w);
+        const s = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.07), matSkirt);
+        s.position.set(w.position.x, 0.04, w.position.z); s.rotation.y = -ang;
+        roomGroup.add(s);
+        if (isFront) { wallsFront.push(w, s); }
+        return { len, ang, nx: -dz / len, nz: dx / len };
+      };
+      addWall(ROOM_POLY[0], ROOM_POLY[1]); // back
+      const rs = addWall(ROOM_POLY[1], ROOM_POLY[2]); // right slant
+      addWall(ROOM_POLY[2], ROOM_POLY[3]); // right
+      addWall(ROOM_POLY[3], ROOM_POLY[4], true); // front door wall
+      addWall(ROOM_POLY[4], ROOM_POLY[5]); // left
+      const ls = addWall(ROOM_POLY[5], ROOM_POLY[0]); // left slant
+
+      // Cellar Window (back wall, x=0, 78x42 cm, y=1.80..2.22)
+      const wFrame = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.42, 0.08), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }));
+      wFrame.position.set(0, 2.01, 0.03);
+      const wGlass = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.32, 0.03), new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x7dd3fc, emissiveIntensity: 0.5, roughness: 0.15 }));
+      wGlass.position.set(0, 2.01, 0.06);
+      roomGroup.add(wFrame, wGlass);
+
+      // Mirror on left slant (72 x 145 cm, y=0.28..1.73)
+      const lsMidX = (ROOM_POLY[5].x + ROOM_POLY[0].x) / 2, lsMidZ = (ROOM_POLY[5].y + ROOM_POLY[0].y) / 2;
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.45, 0.02), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.04, metalness: 0.94 }));
+      mirror.position.set(lsMidX + ls.nx * 0.04, 1.005, lsMidZ + ls.nz * 0.04);
+      mirror.rotation.y = -ls.ang;
+      roomGroup.add(mirror);
+
+      // "20-cm-Röhrl" over mirror (y = 1.975..2.40)
+      const rPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.425, 14), matPipeW);
+      rPipe.position.set(-1.18, ROOM_H - 0.2125, 0.68);
+      const rArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.09), matPipeW);
+      rArm.position.set(-1.26, 2.26, 0.68);
+      roomGroup.add(rPipe, rArm);
+
+      // Left surface-mounted outlets (z=1.15..1.35, y=1.15, 10 cm deep)
+      const outL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 0.22), matPipeG);
+      outL.position.set(-1.45, 1.15, 1.25);
+      const condL = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, ROOM_H - 1.15, 8), matPipeG);
+      condL.position.set(-1.46, 1.15 + (ROOM_H - 1.15) / 2, 1.25);
+      roomGroup.add(outL, condL);
+
+      // Yellow gas/shutoff valve on right slant (60% towards right wall, y=1.28)
+      const tv = 0.60;
+      const vx = ROOM_POLY[1].x + (ROOM_POLY[2].x - ROOM_POLY[1].x) * tv;
+      const vz = ROOM_POLY[1].y + (ROOM_POLY[2].y - ROOM_POLY[1].y) * tv;
+      const vGrp = new THREE.Group();
+      const vMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.2 });
+      const vPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.02, 16), vMat); vPlate.rotation.x = Math.PI / 2;
+      const vStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.15, 10), vMat); vStem.rotation.x = Math.PI / 2; vStem.position.z = 0.08;
+      vGrp.add(vPlate, vStem);
+      vGrp.position.set(vx + rs.nx * 0.03, 1.28, vz + rs.nz * 0.03);
+      vGrp.rotation.y = -rs.ang + Math.PI;
+      roomGroup.add(vGrp);
+
+      // Right wall pipes & ceiling pipes + drip bottle
+      const cu1 = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 3.6, 8), matCopper);
+      cu1.rotation.x = Math.PI / 2; cu1.position.set(1.45, 2.24, 2.75);
+      const cu2 = cu1.clone(); cu2.position.y = 2.30;
+      const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.8, 10), matPipeG);
+      drain.rotation.x = Math.PI / 2; drain.position.set(1.42, 2.34, 2.85);
+      const drop = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.90, 10), matPipeG);
+      drop.position.set(1.42, 1.95, 1.05);
+      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.14, 10), new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.45 }));
+      bottle.position.set(1.42, 1.42, 1.05);
+      roomGroup.add(cu1, cu2, drain, drop, bottle);
+
+      // Right outlet (z=2.20, y=1.55)
+      const outR = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.14), matPipeG);
+      outR.position.set(1.45, 1.55, 2.20);
+      roomGroup.add(outR);
+
+      // Solax Inverter + Fuse Boxes (z=3.85..4.35)
+      const sTex = makeSolaxTex();
+      const solax = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.55, 0.44), [
+        new THREE.MeshStandardMaterial({ color: 0x0f172a }),
+        new THREE.MeshStandardMaterial({ map: sTex }),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc }),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc }),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b }),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b }),
+      ]);
+      solax.position.set(1.40, 1.455, 4.10);
+      const fuse = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.30, 0.48), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+      fuse.position.set(1.44, 2.02, 4.10);
+      const kKanal = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.42), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
+      kKanal.position.set(1.46, 1.08, 4.10);
+      roomGroup.add(solax, fuse, kKanal);
+
+      // Holzkasten (left wall, z=3.55..5.40, 35 cm deep -> x=-1.50..-1.15, h=2.15)
+      const kasten = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.15, 1.85), matWood);
+      kasten.position.set(-1.325, 1.075, 4.475);
+      kasten.castShadow = true; kasten.receiveShadow = true;
+      roomGroup.add(kasten);
+      for (let i = 1; i < 4; i++) {
+        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.01, 1.9, 0.015), new THREE.MeshStandardMaterial({ color: 0x451a03 }));
+        seam.position.set(-1.148, 1.05, 3.55 + (i * 1.85) / 4);
+        roomGroup.add(seam);
+      }
+
+      // Therme (right wall, z=4.75..5.38, 62 cm deep -> x=0.88..1.50, h=1.88)
+      const therme = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.88, 0.63), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }));
+      therme.position.set(1.19, 0.94, 5.065); therme.castShadow = true;
+      const tPanel = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.50, 0.55), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.6 }));
+      tPanel.position.set(0.875, 1.54, 5.065);
+      roomGroup.add(therme, tPanel);
+
+      // Door + Dartboard (z=5.40, x=-0.15..0.75)
+      const dPivot = new THREE.Group();
+      dPivot.position.set(-0.15, 0, 5.36);
+      const dLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.90, 2.02, 0.045), new THREE.MeshStandardMaterial({ color: 0x9c6644, roughness: 0.55 }));
+      dLeaf.position.set(0.45, 1.01, 0);
+      const dart = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.03, 24), new THREE.MeshStandardMaterial({ map: makeDartTex() }));
+      dart.rotation.x = Math.PI / 2; dart.position.set(0.45, 1.48, -0.03);
+      dPivot.add(dLeaf, dart); dPivot.rotation.y = 0.25;
+      roomGroup.add(dPivot); wallsFront.push(dPivot);
+
+      // Sperrzonen & Hilfslinien
+      const zMatPipe = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.18, depthWrite: false });
+      const pipeZone = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.015, 3.77), zMatPipe);
+      pipeZone.position.set(1.44, 0.01, 0.98 + 3.77 / 2);
+      zonesGroup.add(pipeZone);
+
+      const rWarn = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 0.24), new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.22, depthWrite: false }));
+      rWarn.position.set(-1.18, 2.18, 0.68);
+      zonesGroup.add(rWarn);
+
+      // Dashed floor reference lines
+      const dashLine = (x1, z1, x2, z2, col) => {
+        const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, 0.012, z1), new THREE.Vector3(x2, 0.012, z2)]);
+        const l = new THREE.Line(g, new THREE.LineDashedMaterial({ color: col, dashSize: 0.08, gapSize: 0.06 }));
+        l.computeLineDistances();
+        zonesGroup.add(l);
+      };
+      dashLine(-1.50, 0.98, 1.50, 0.98, 0x38bdf8); // Full width 3.00 m line
+      dashLine(-1.50, 3.55, 1.50, 3.55, 0xf59e0b); // Kasten line
+
+      // 3D Dimension Sprites
+      const addDim = (txt, x, y, z, border = '#38bdf8') => {
+        const s = makeTextSprite(txt, 'rgba(15,23,42,0.85)', '#f8fafc', border);
+        s.position.set(x, y, z); dimsGroup.add(s);
+      };
+      addDim('130 cm', 0, 0.22, 0.18);
+      addDim('123 cm', -1.02, 0.22, 0.56);
+      addDim('130 cm', 1.02, 0.22, 0.60);
+      addDim('300 cm Breite', 0, 0.16, 1.06, '#38bdf8');
+      addDim('265 cm (Kasten)', 0.18, 0.16, 3.65, '#f59e0b');
+      addDim('355 cm', -1.08, 0.16, 3.55, '#f59e0b');
+      addDim('120 cm', 0.95, 0.16, 4.15, '#f59e0b');
+      addDim('240 cm Höhe', 1.15, 1.20, 1.05, '#a78bfa');
+    }
+
+    // =========================================================================
+    // 7. FLOOR MATS & OSB3 PLATFORM
+    // =========================================================================
+    function getFloorHeight() {
+      const m = MAT_LAYOUTS[state.mat] || MAT_LAYOUTS.none;
+      return m.thick;
+    }
+    function getFloorCost() {
+      const m = MAT_LAYOUTS[state.mat] || MAT_LAYOUTS.none;
+      return m.price + (state.osbFull ? 36.28 : 0) + (state.osbPads ? 18.00 : 0);
+    }
+
+    function rebuildFloorMats() {
+      while (floorMatGroup.children.length) floorMatGroup.remove(floorMatGroup.children[0]);
+      const m = MAT_LAYOUTS[state.mat] || MAT_LAYOUTS.none;
+      document.getElementById('badge-floor-cost').textContent = getFloorCost().toFixed(2).replace('.', ',') + ' €';
+      document.getElementById('mat-z-wrap').style.display = m.rects.length ? 'block' : 'none';
+
+      if (m.rects.length) {
+        const matR = new THREE.MeshStandardMaterial({ map: texRubber, color: m.color, roughness: 0.9 });
+        m.rects.forEach(r => {
+          const box = new THREE.Mesh(new THREE.BoxGeometry(r.w, m.thick, r.d), matR);
+          box.position.set(r.x, m.thick / 2 + 0.001, state.matZ + r.z);
+          box.receiveShadow = true;
+          floorMatGroup.add(box);
+        });
+      }
+
+      // OSB3 full platform or 2 half pads in front deadlift zone
+      const osbMat = new THREE.MeshStandardMaterial({ map: texOsb, roughness: 0.78 });
+      if (state.osbFull) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.022, 1.35), osbMat);
+        p.position.set(0, m.thick + 0.011, Math.min(4.5, state.matZ + 2.45));
+        p.receiveShadow = true;
+        floorMatGroup.add(p);
+      } else if (state.osbPads) {
+        [-0.82, 0.82].forEach(px => {
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.022, 0.675), osbMat);
+          pad.position.set(px, m.thick + 0.011, Math.min(4.5, state.matZ + 2.45));
+          pad.receiveShadow = true;
+          floorMatGroup.add(pad);
+        });
+      }
+
+      itemsGroup.children.forEach(g => { g.position.y = getFloorHeight(); });
+      updateChecksAndUI();
+    }
+
+    // =========================================================================
+    // 8. DETAILED 3D EQUIPMENT BUILDERS
+    // =========================================================================
+    function buildEquipmentMesh(item) {
+      const grp = new THREE.Group();
+      grp.userData.uid = item.uid;
+      const wM = item.w / 100, dM = item.d / 100, hM = item.h / 100;
+      const fwM = (item.frameW || item.w) / 100;
+      const steel = new THREE.MeshStandardMaterial({ color: item.color || '#1e293b', roughness: 0.42, metalness: 0.65 });
+      const accent = new THREE.MeshStandardMaterial({ color: item.accent || '#ef4444', roughness: 0.35, metalness: 0.45 });
+      const chrome = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.14, metalness: 0.94 });
+      const darkPad = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+
+      if (item.kind === 'station') {
+        const post = 0.06, xOff = fwM / 2 - post / 2, zOff = dM / 2 - post / 2;
+        [[-xOff, -zOff], [xOff, -zOff], [-xOff, zOff], [xOff, zOff]].forEach(([px, pz]) => {
+          const u = new THREE.Mesh(new THREE.BoxGeometry(post, hM, post), steel);
+          u.position.set(px, hM / 2, pz); u.castShadow = true; grp.add(u);
+        });
+        [-xOff, xOff].forEach(px => {
+          const f = new THREE.Mesh(new THREE.BoxGeometry(post + 0.025, 0.06, dM), steel); f.position.set(px, 0.03, 0); grp.add(f);
+          const tb = new THREE.Mesh(new THREE.BoxGeometry(post, 0.06, dM), steel); tb.position.set(px, hM - 0.03, 0); grp.add(tb);
+          const spot = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.48), accent); spot.position.set(px, 0.82, zOff + 0.24); grp.add(spot);
+        });
+        const rearCross = new THREE.Mesh(new THREE.BoxGeometry(fwM, 0.06, post), steel); rearCross.position.set(0, 0.03, -zOff); grp.add(rearCross);
+        const topRear = new THREE.Mesh(new THREE.BoxGeometry(fwM, 0.06, post), steel); topRear.position.set(0, hM - 0.03, -zOff); grp.add(topRear);
+        const pull = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, fwM - 0.08, 12), chrome); pull.rotation.z = Math.PI / 2; pull.position.set(0, hM - 0.06, zOff - 0.04); grp.add(pull);
+
+        if (item.stackCount === 2) {
+          [-xOff * 0.86, xOff * 0.86].forEach(px => {
+            const st = new THREE.Mesh(new THREE.BoxGeometry(0.14, hM * 0.62, 0.22), darkPad); st.position.set(px, hM * 0.31 + 0.06, -zOff * 0.42);
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.04, 0.23), accent); cap.position.set(px, hM * 0.62 + 0.06, -zOff * 0.42);
+            grp.add(st, cap);
+          });
+        } else if (item.stackCount === 1) {
+          const st = new THREE.Mesh(new THREE.BoxGeometry(0.28, hM * 0.62, 0.16), darkPad); st.position.set(0, hM * 0.31 + 0.06, -zOff + 0.12); grp.add(st);
+        }
+
+        if (item.hasSmith || wM > fwM + 0.06) {
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, wM, 14), chrome);
+          bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.38, zOff - 0.12); grp.add(bar);
+          [-wM / 2 + 0.16, wM / 2 - 0.16].forEach(sx => {
+            const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.30, 14), chrome);
+            sl.rotation.z = Math.PI / 2; sl.position.set(sx, 1.38, zOff - 0.12); grp.add(sl);
+          });
+          // Load zone (+45 cm each side)
+          const lz = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.90, 0.015, dM + 0.10), new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.14, depthWrite: false }));
+          lz.position.y = 0.01; lz.name = 'LOAD_ZONE'; lz.visible = state.showLoadZones;
+          grp.add(lz);
+        }
+      } else if (item.kind === 'dumbbell') {
+        const yOff = item.hasStand ? (item.standH || 65) / 100 : 0.02;
+        if (item.hasStand) {
+          const stBase = new THREE.Mesh(new THREE.BoxGeometry(wM, 0.04, dM), steel); stBase.position.y = 0.02;
+          [-wM * 0.38, wM * 0.38].forEach(px => {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, yOff, 0.06), steel); leg.position.set(px, yOff / 2, 0); grp.add(leg);
+          });
+          const tray = new THREE.Mesh(new THREE.BoxGeometry(wM, 0.03, dM * 0.92), darkPad); tray.position.y = yOff;
+          grp.add(stBase, tray);
+        }
+        const dbMat = item.finish === 'chrome' ? chrome : steel;
+        [-wM * 0.24, wM * 0.24].forEach(dx => {
+          const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.14, 12), chrome); grip.rotation.x = Math.PI / 2; grip.position.set(dx, yOff + 0.105, 0);
+          [-0.14, 0.14].forEach(dz => {
+            const head = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.13, 18), dbMat); head.rotation.x = Math.PI / 2; head.position.set(dx, yOff + 0.105, dz); grp.add(head);
+          });
+          grp.add(grip);
+        });
+      } else if (item.kind === 'bench') {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.78, 0.05, dM * 0.85), steel); base.position.y = 0.025;
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.56, 0.065, dM * 0.26), darkPad); seat.position.set(0, hM - 0.03, dM * 0.26);
+        const pivot = new THREE.Group(); pivot.position.set(0, hM - 0.03, dM * 0.11); pivot.name = 'BACK_PIVOT';
+        const back = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.56, 0.065, dM * 0.56), darkPad); back.position.set(0, 0, -dM * 0.28);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.58, 0.012, dM * 0.16), accent); stripe.position.set(0, 0.035, -dM * 0.28);
+        pivot.add(back, stripe); pivot.rotation.x = (item.benchAng || 0) * Math.PI / 180;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, hM - 0.08, 0.06), steel); post.position.set(0, (hM - 0.08) / 2 + 0.04, 0);
+        grp.add(base, seat, pivot, post);
+      } else if (item.kind === 'barbell' || item.kind === 'ezbar') {
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, wM, 12), chrome); shaft.rotation.z = Math.PI / 2; shaft.position.y = hM / 2; grp.add(shaft);
+        if (item.kind === 'barbell') {
+          [-0.78, -0.71, 0.71, 0.78].forEach(px => {
+            const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.045, 24), darkPad); pl.rotation.z = Math.PI / 2; pl.position.set(px, 0.225, 0); grp.add(pl);
+          });
+          const lz = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.90, 0.015, dM + 0.20), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.18, depthWrite: false }));
+          lz.position.y = 0.012; lz.name = 'LOAD_ZONE'; lz.visible = state.showLoadZones; grp.add(lz);
+        }
+      } else if (item.kind === 'kettlebell') {
+        const body = new THREE.Mesh(new THREE.SphereGeometry(wM * 0.45, 16, 16), steel); body.position.y = wM * 0.42;
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(wM * 0.30, 0.022, 8, 16, Math.PI), steel); handle.position.y = wM * 0.72;
+        grp.add(body, handle);
+      } else {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(wM, hM, dM), new THREE.MeshStandardMaterial({ color: item.color || '#38bdf8', roughness: 0.5, transparent: true, opacity: 0.9 }));
+        box.position.y = hM / 2; box.castShadow = true; grp.add(box);
+      }
+
+      const ring = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(wM + 0.04, 0.03, dM + 0.04)), new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
+      ring.position.y = 0.02; ring.name = 'SEL_RING'; ring.visible = (item.uid === state.selectedUid);
+      grp.add(ring);
+
+      grp.position.set(item.x, getFloorHeight(), item.z);
+      grp.rotation.y = (item.rot || 0) * Math.PI / 180;
+      grp.traverse(c => { if (c.isMesh) c.userData.uid = item.uid; });
+      return grp;
+    }
+
+    function rebuildAllItems() {
+      while (itemsGroup.children.length) itemsGroup.remove(itemsGroup.children[0]);
+      state.items.forEach(it => itemsGroup.add(buildEquipmentMesh(it)));
+      updateChecksAndUI();
+    }
+
+    // =========================================================================
+    // 9. COLLISION, CLEARANCE, BUDGET & UI
+    // =========================================================================
+    function pointInPoly(px, pz) {
+      let inside = false;
+      for (let i = 0, j = ROOM_POLY.length - 1; i < ROOM_POLY.length; j = i++) {
+        const xi = ROOM_POLY[i].x, yi = ROOM_POLY[i].y, xj = ROOM_POLY[j].x, yj = ROOM_POLY[j].y;
+        if (((yi > pz) !== (yj > pz)) && (px < (xj - xi) * (pz - yi) / (yj - yi) + xi)) inside = !inside;
+      }
+      return inside;
+    }
+
+    function getAABB(it, customW = null) {
+      const w = (customW !== null ? customW : it.w) / 100, d = it.d / 100, rad = (it.rot || 0) * Math.PI / 180;
+      const hw = (w * Math.abs(Math.cos(rad)) + d * Math.abs(Math.sin(rad))) / 2;
+      const hd = (w * Math.abs(Math.sin(rad)) + d * Math.abs(Math.cos(rad))) / 2;
+      return { minX: it.x - hw, maxX: it.x + hw, minZ: it.z - hd, maxZ: it.z + hd, minY: getFloorHeight(), maxY: getFloorHeight() + it.h / 100 };
+    }
+
+    function checkItemCollisions(it) {
+      const issues = [];
+      const rad = (it.rot || 0) * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+      const checkRect = (rwCm, rdCm, label) => {
+        const hw = rwCm / 200, hd = rdCm / 200;
+        for (const [lx, lz] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]) {
+          if (!pointInPoly(it.x + lx * cos - lz * sin, it.z + lx * sin + lz * cos)) {
+            issues.push(`${it.name}: ${label} außerhalb der Erker-/Raumwand`);
+            break;
+          }
+        }
+      };
+      if (it.kind === 'station' && it.frameW && it.w > it.frameW) {
+        checkRect(it.frameW, it.d, 'Rahmen');
+        checkRect(it.w, 12, 'Smith-Stange');
+      } else {
+        checkRect(it.w, it.d, 'Gerät');
+      }
+
+      const b = getAABB(it);
+      if (b.maxX > 1.38 && b.minZ < 4.75 && b.maxZ > 0.98) issues.push(`${it.name}: ragt in rechte 12-cm-Rohrzone`);
+      ARCH_OBSTACLES.forEach(ob => {
+        if (b.maxX > ob.minX && b.minX < ob.maxX && b.maxZ > ob.minZ && b.minZ < ob.maxZ && b.maxY > ob.minY && b.minY < ob.maxY) {
+          issues.push(`${it.name}: kollidiert mit ${ob.name}`);
+        }
+      });
+      state.items.forEach(o => {
+        if (o.uid <= it.uid) return;
+        const allowBench = (it.kind === 'bench' && o.kind === 'station') || (o.kind === 'bench' && it.kind === 'station');
+        if (allowBench) return;
+        const ob = getAABB(o);
+        if (b.maxX > ob.minX && b.minX < ob.maxX && b.maxZ > ob.minZ && b.minZ < ob.maxZ) {
+          issues.push(`${it.name} überschneidet ${o.name}`);
+        }
+      });
+      return issues;
+    }
+
+    function updateChecksAndUI() {
+      // Budget
+      const floorCost = getFloorCost();
+      const equipCost = state.items.reduce((s, it) => s + (Number(it.price) || 0), 0);
+      const total = floorCost + equipCost - (state.sale30mm ? 350 : 0);
+      document.getElementById('budget-total').textContent = total.toFixed(2).replace('.', ',') + ' €';
+      document.getElementById('budget-floor-sub').textContent = `davon Boden: ${floorCost.toFixed(2).replace('.', ',')} €`;
+      const diff = 3000 - total;
+      const diffEl = document.getElementById('budget-diff');
+      const barEl = document.getElementById('budget-bar');
+      if (diff >= 0) {
+        diffEl.textContent = `${diff.toFixed(0)} € Puffer`; diffEl.className = 'text-[10px] font-bold text-emerald-400';
+        barEl.className = 'h-full bg-emerald-500 transition-all';
+      } else {
+        diffEl.textContent = `${Math.abs(diff).toFixed(0)} € drüber!`; diffEl.className = 'text-[10px] font-bold text-rose-400';
+        barEl.className = 'h-full bg-rose-500 transition-all';
+      }
+      barEl.style.width = `${Math.min(100, Math.max(0, (total / 3000) * 100))}%`;
+
+      // Ceiling check
+      const maxH = state.items.reduce((m, it) => Math.max(m, it.h / 100), 0);
+      const remCm = (ROOM_H - getFloorHeight() - maxH) * 100;
+      const cBox = document.getElementById('ceiling-box');
+      document.getElementById('ceil-val').textContent = maxH ? `${remCm.toFixed(1).replace('.', ',')} cm Luft` : `${((ROOM_H - getFloorHeight()) * 100).toFixed(1)} cm frei`;
+      if (!maxH || remCm >= 22) {
+        cBox.className = 'rounded-xl p-2.5 border text-[11px] font-semibold bg-emerald-950/60 border-emerald-500/40 text-emerald-200';
+        document.getElementById('ceil-detail').textContent = 'Komfortabel für Klimmzüge & Aufbau.';
+      } else if (remCm >= 15) {
+        cBox.className = 'rounded-xl p-2.5 border text-[11px] font-semibold bg-amber-950/70 border-amber-500/40 text-amber-200';
+        document.getElementById('ceil-detail').textContent = 'Klimmzüge über der Stange knapp!';
+      } else {
+        cBox.className = 'rounded-xl p-2.5 border text-[11px] font-semibold bg-rose-950/80 border-rose-500/50 text-rose-200';
+        document.getElementById('ceil-detail').textContent = 'Zu knapp! Unter 15 cm Restluft.';
+      }
+
+      // Collisions
+      const allIssues = [];
+      state.items.forEach(it => allIssues.push(...checkItemCollisions(it)));
+      const uniq = [...new Set(allIssues)];
+      const badge = document.getElementById('col-badge');
+      badge.textContent = uniq.length ? `${uniq.length} Warnung(en)` : 'Alles frei';
+      badge.className = uniq.length ? 'text-[10px] px-1.5 py-0.5 rounded bg-rose-900/80 text-rose-200' : 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/70 text-emerald-300';
+      document.getElementById('col-list').innerHTML = uniq.length
+        ? uniq.map(m => `<div class="rounded bg-rose-950/70 border border-rose-500/30 px-2 py-1 text-rose-200">• ${m}</div>`).join('')
+        : '<div class="text-emerald-300/90">Keine Kollisionen mit Erker, Rohren oder Geräten.</div>';
+
+      // Placed List
+      document.getElementById('placed-count').textContent = state.items.length;
+      const pList = document.getElementById('placed-list');
+      pList.innerHTML = state.items.map(it => `
+        <button data-uid="${it.uid}" class="w-full text-left px-2 py-1 rounded text-[10px] flex justify-between ${it.uid === state.selectedUid ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50' : 'bg-slate-800/60 text-slate-300 hover:bg-slate-700/70'}">
+          <span class="truncate">${it.name}</span><span class="opacity-70 shrink-0 ml-1">${it.price ? it.price + ' €' : 'Bestand'}</span>
+        </button>
+      `).join('');
+      pList.querySelectorAll('[data-uid]').forEach(b => b.addEventListener('click', () => { state.selectedUid = Number(b.dataset.uid); updateInspector(); }));
+
+      updateInspector();
+    }
+
+    function updateInspector() {
+      itemsGroup.children.forEach(g => {
+        const r = g.getObjectByName('SEL_RING'); if (r) r.visible = (g.userData.uid === state.selectedUid);
+      });
+      const it = state.items.find(x => x.uid === state.selectedUid);
+      document.getElementById('inspector-empty').classList.toggle('hidden', !!it);
+      document.getElementById('inspector-box').classList.toggle('hidden', !it);
+      if (!it) return;
+
+      document.getElementById('sel-name').textContent = it.name;
+      document.getElementById('sel-dims').textContent = `${it.w} × ${it.d} × ${it.h} cm`;
+      document.getElementById('inp-sel-price').value = it.price || 0;
+      document.getElementById('inp-x').value = Math.round(it.x * 100); document.getElementById('val-x').textContent = Math.round(it.x * 100);
+      document.getElementById('inp-z').value = Math.round(it.z * 100); document.getElementById('val-z').textContent = Math.round(it.z * 100);
+      document.getElementById('inp-rot').value = Math.round(it.rot || 0); document.getElementById('val-rot').textContent = `${Math.round(it.rot || 0)}°`;
+
+      const b = getAABB(it);
+      document.getElementById('sel-distances').innerHTML = `
+        <div>Links Wand: <b class="text-white">${Math.round((b.minX + 1.50) * 100)} cm</b></div>
+        <div>Rohrzone R: <b class="text-white">${Math.round((1.38 - b.maxX) * 100)} cm</b></div>
+        <div>Rückwand: <b class="text-white">${Math.round(b.minZ * 100)} cm</b></div>
+        <div>Kasten L: <b class="text-white">${Math.round((3.55 - b.maxZ) * 100)} cm</b></div>
+      `;
+
+      const bWrap = document.getElementById('sel-bench-wrap');
+      bWrap.classList.toggle('hidden', it.kind !== 'bench');
+      if (it.kind === 'bench') {
+        document.getElementById('inp-bench-ang').value = it.benchAng || 0;
+        document.getElementById('val-bench-ang').textContent = `${it.benchAng || 0}°`;
+      }
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast'); t.textContent = msg; t.classList.remove('hidden-toast');
+      clearTimeout(showToast._tm); showToast._tm = setTimeout(() => t.classList.add('hidden-toast'), 2200);
+    }
+
+    function addItemFromSpec(spec, overrides = {}) {
+      const it = { ...spec, uid: state.nextUid++, x: overrides.x ?? 0, z: overrides.z ?? 2.0, rot: overrides.rot ?? 0, benchAng: overrides.benchAng ?? 0 };
+      state.items.push(it); state.selectedUid = it.uid;
+      rebuildAllItems();
+      showToast(`${it.name} hinzugefügt`);
+    }
+
+    function loadPreset(presetId) {
+      const p = PRESETS.find(x => x.id === presetId); if (!p) return;
+      state.mat = p.mat; state.matZ = p.matZ; state.osbFull = p.osbFull; state.osbPads = p.osbPads;
+      document.getElementById('sel-mat').value = state.mat;
+      document.getElementById('inp-mat-z').value = Math.round(state.matZ * 100);
+      document.getElementById('val-mat-z').textContent = `${Math.round(state.matZ * 100)} cm`;
+      document.getElementById('chk-osb-full').checked = state.osbFull;
+      document.getElementById('chk-osb-pads').checked = state.osbPads;
+      state.items = []; state.selectedUid = null;
+      p.items.forEach(entry => {
+        const spec = FLAT_CATALOG[entry.id];
+        if (spec) state.items.push({ ...spec, uid: state.nextUid++, x: entry.x, z: entry.z, rot: entry.rot || 0, benchAng: entry.benchAng || 0 });
+      });
+      rebuildFloorMats(); rebuildAllItems();
+      showToast(`Setup geladen: ${p.name}`);
+    }
+
+    // =========================================================================
+    // 10. UI BUILDERS & EVENT LISTENERS
+    // =========================================================================
+    function renderUI() {
+      const pEl = document.getElementById('preset-list');
+      pEl.innerHTML = PRESETS.map(p => `
+        <button data-preset="${p.id}" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-800/75 hover:bg-sky-500/20 hover:border-sky-400/50 border border-slate-700/50 transition">
+          <div class="text-[11px] font-bold text-white leading-tight">${p.name}</div>
+          <div class="text-[9.5px] text-slate-400">${p.sub}</div>
+        </button>
+      `).join('');
+      pEl.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => loadPreset(b.dataset.preset)));
+
+      const cEl = document.getElementById('catalog-container');
+      cEl.innerHTML = CATALOG.map(cat => `
+        <details ${cat.open ? 'open' : ''} class="glass-card rounded-xl overflow-hidden">
+          <summary class="px-3 py-2 text-xs font-bold text-slate-100 cursor-pointer select-none flex items-center justify-between hover:bg-slate-700/40">
+            <span>${cat.title}</span><span class="text-[10px] text-slate-400">${cat.items.length}</span>
+          </summary>
+          <div class="p-2 space-y-1 border-t border-slate-700/50">
+            ${cat.items.map(it => `
+              <button data-add="${it.id}" class="w-full text-left px-2 py-1.5 rounded-lg bg-slate-800/70 hover:bg-slate-700/90 border border-slate-700/50 flex items-center justify-between gap-1.5">
+                <div class="min-w-0">
+                  <div class="text-[11px] font-bold text-white truncate">${it.name}</div>
+                  <div class="text-[9.5px] text-slate-400 truncate">${it.w}×${it.d}×${it.h} cm · ${it.price ? it.price.toFixed(0) + ' €' : 'Bestand'}</div>
+                </div>
+                <span class="text-sky-400 font-bold text-sm shrink-0">+</span>
+              </button>
+            `).join('')}
+          </div>
+        </details>
+      `).join('');
+      cEl.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addItemFromSpec(FLAT_CATALOG[b.dataset.add])));
+    }
+
+    // Sidebar / Toolbar toggles
+    document.getElementById('btn-toggle-left').addEventListener('click', () => document.getElementById('left-sidebar').classList.toggle('collapsed'));
+    document.getElementById('btn-close-left').addEventListener('click', () => document.getElementById('left-sidebar').classList.add('collapsed'));
+    document.getElementById('btn-toggle-right').addEventListener('click', () => document.getElementById('right-panel').classList.toggle('collapsed'));
+    document.getElementById('btn-close-right').addEventListener('click', () => document.getElementById('right-panel').classList.add('collapsed'));
+
+    const setCam = id => {
+      document.querySelectorAll('.cam-btn').forEach(b => {
+        b.className = 'cam-btn px-2 py-1 rounded-lg text-[11px] font-medium transition ' + (b.dataset.cam === id ? 'bg-sky-500 text-slate-950' : 'hover:bg-slate-700/70');
+      });
+      if (id === 'door') { camera.position.set(0, 1.60, 4.95); controls.target.set(0, 1.15, 0.8); }
+      else if (id === 'top') { camera.position.set(0, 8.8, 2.75); controls.target.set(0, 0, 2.7); }
+      else if (id === 'erker') { camera.position.set(0, 1.45, 2.45); controls.target.set(-0.2, 1.2, 0.25); }
+      else if (id === 'therme') { camera.position.set(-1.0, 1.65, 3.1); controls.target.set(1.2, 1.35, 4.4); }
+      else { camera.position.set(-0.2, 3.6, 7.6); controls.target.set(0, 1.05, 2.2); }
+      controls.update();
+    };
+    document.querySelectorAll('.cam-btn').forEach(b => b.addEventListener('click', () => setCam(b.dataset.cam)));
+
+    document.getElementById('tog-ceiling').addEventListener('click', () => {
+      state.ceilingMode = state.ceilingMode === 'AUTO' ? 'ON' : (state.ceilingMode === 'ON' ? 'OFF' : 'AUTO');
+      document.getElementById('tog-ceiling').innerHTML = `Decke: <b class="text-sky-400">${state.ceilingMode}</b>`;
+    });
+    document.getElementById('tog-zones').addEventListener('click', () => {
+      state.showZones = !state.showZones; zonesGroup.visible = state.showZones;
+      document.getElementById('tog-zones').innerHTML = `Sperrzonen: <b class="${state.showZones ? 'text-amber-400' : 'text-slate-400'}">${state.showZones ? 'AN' : 'AUS'}</b>`;
+    });
+    document.getElementById('tog-dims').addEventListener('click', () => {
+      state.showDims = !state.showDims; dimsGroup.visible = state.showDims;
+      document.getElementById('tog-dims').innerHTML = `Maße: <b class="${state.showDims ? 'text-sky-400' : 'text-slate-400'}">${state.showDims ? 'AN' : 'AUS'}</b>`;
+    });
+    document.getElementById('tog-grid').addEventListener('click', () => {
+      state.showGrid = !state.showGrid; gridHelper.visible = state.showGrid;
+      document.getElementById('tog-grid').innerHTML = `Raster: <b class="${state.showGrid ? 'text-sky-400' : 'text-slate-400'}">${state.showGrid ? 'AN' : 'AUS'}</b>`;
+    });
+    document.getElementById('tog-loadzone').addEventListener('click', () => {
+      state.showLoadZones = !state.showLoadZones;
+      itemsGroup.traverse(o => { if (o.name === 'LOAD_ZONE') o.visible = state.showLoadZones; });
+      document.getElementById('tog-loadzone').innerHTML = `Ladezonen: <b class="${state.showLoadZones ? 'text-emerald-400' : 'text-slate-400'}">${state.showLoadZones ? 'AN' : 'AUS'}</b>`;
+    });
+
+    // Floor inputs
+    document.getElementById('sel-mat').addEventListener('change', e => { state.mat = e.target.value; rebuildFloorMats(); });
+    document.getElementById('inp-mat-z').addEventListener('input', e => { state.matZ = e.target.value / 100; document.getElementById('val-mat-z').textContent = `${e.target.value} cm`; rebuildFloorMats(); });
+    document.getElementById('chk-osb-full').addEventListener('change', e => { state.osbFull = e.target.checked; if (state.osbFull) { state.osbPads = false; document.getElementById('chk-osb-pads').checked = false; } rebuildFloorMats(); });
+    document.getElementById('chk-osb-pads').addEventListener('change', e => { state.osbPads = e.target.checked; if (state.osbPads) { state.osbFull = false; document.getElementById('chk-osb-full').checked = false; } rebuildFloorMats(); });
+    document.getElementById('chk-sale-30mm').addEventListener('change', e => { state.sale30mm = e.target.checked; updateChecksAndUI(); });
+
+    // Custom item
+    document.getElementById('btn-add-custom').addEventListener('click', () => {
+      addItemFromSpec({
+        id: 'cust_' + Date.now(), kind: 'custom',
+        name: document.getElementById('cust-name').value.trim() || 'Eigenes Gerät',
+        w: Math.max(10, Number(document.getElementById('cust-w').value) || 100),
+        d: Math.max(10, Number(document.getElementById('cust-d').value) || 80),
+        h: Math.max(10, Number(document.getElementById('cust-h').value) || 120),
+        price: Number(document.getElementById('cust-price').value) || 0,
+        color: document.getElementById('cust-color').value || '#38bdf8',
+      });
+    });
+
+    // Inspector inputs
+    const syncSelected = () => {
+      const it = state.items.find(x => x.uid === state.selectedUid); if (!it) return;
+      const g = itemsGroup.children.find(c => c.userData.uid === it.uid);
+      if (g) { g.position.set(it.x, getFloorHeight(), it.z); g.rotation.y = (it.rot || 0) * Math.PI / 180; }
+      updateChecksAndUI();
+    };
+    document.getElementById('inp-sel-price').addEventListener('input', e => { const it = state.items.find(x => x.uid === state.selectedUid); if (it) { it.price = Number(e.target.value) || 0; updateChecksAndUI(); } });
+    document.getElementById('inp-x').addEventListener('input', e => { const it = state.items.find(x => x.uid === state.selectedUid); if (it) { it.x = e.target.value / 100; syncSelected(); } });
+    document.getElementById('inp-z').addEventListener('input', e => { const it = state.items.find(x => x.uid === state.selectedUid); if (it) { it.z = e.target.value / 100; syncSelected(); } });
+    document.getElementById('inp-rot').addEventListener('input', e => { const it = state.items.find(x => x.uid === state.selectedUid); if (it) { it.rot = Number(e.target.value); syncSelected(); } });
+    document.querySelectorAll('.rot-btn').forEach(b => b.addEventListener('click', () => {
+      const it = state.items.find(x => x.uid === state.selectedUid); if (!it) return;
+      if (b.dataset.rotset !== undefined) it.rot = Number(b.dataset.rotset);
+      else it.rot = (((it.rot || 0) + Number(b.dataset.rot) + 180) % 360 + 360) % 360 - 180;
+      syncSelected();
+    }));
+    const setBenchAng = ang => {
+      const it = state.items.find(x => x.uid === state.selectedUid); if (!it || it.kind !== 'bench') return;
+      it.benchAng = ang;
+      const g = itemsGroup.children.find(c => c.userData.uid === it.uid);
+      const pv = g && g.getObjectByName('BACK_PIVOT'); if (pv) pv.rotation.x = ang * Math.PI / 180;
+      updateInspector();
+    };
+    document.getElementById('inp-bench-ang').addEventListener('input', e => setBenchAng(Number(e.target.value)));
+    document.querySelectorAll('.bang-btn').forEach(b => b.addEventListener('click', () => setBenchAng(Number(b.dataset.bang))));
+    document.getElementById('chk-snap').addEventListener('change', e => { state.snap5cm = e.target.checked; });
+    document.getElementById('btn-desel').addEventListener('click', () => { state.selectedUid = null; updateInspector(); });
+    document.getElementById('btn-dup').addEventListener('click', () => { const it = state.items.find(x => x.uid === state.selectedUid); if (it) addItemFromSpec(it, { x: Math.min(1.1, it.x + 0.3), z: Math.min(4.8, it.z + 0.3) }); });
+    document.getElementById('btn-del').addEventListener('click', () => { state.items = state.items.filter(x => x.uid !== state.selectedUid); state.selectedUid = null; rebuildAllItems(); });
+    document.getElementById('btn-clear-all').addEventListener('click', () => loadPreset('empty'));
+
+    // JSON Export / Import
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'homegym-layout.json'; a.click();
+      showToast('JSON exportiert');
+    });
+    document.getElementById('inp-import-json').addEventListener('change', e => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader(); r.onload = () => {
+        try {
+          const data = JSON.parse(r.result);
+          Object.assign(state, data);
+          document.getElementById('sel-mat').value = state.mat;
+          document.getElementById('chk-osb-full').checked = state.osbFull;
+          document.getElementById('chk-osb-pads').checked = state.osbPads;
+          rebuildFloorMats(); rebuildAllItems(); showToast('Layout geladen!');
+        } catch { showToast('Ungültige JSON-Datei'); }
+      }; r.readAsText(f);
+    });
+
+    // Pointer Drag & Drop
+    const raycaster = new THREE.Raycaster(), ptr = new THREE.Vector2(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    let draggingUid = null, dragOff = new THREE.Vector3();
+    const setPtr = e => { const r = renderer.domElement.getBoundingClientRect(); ptr.x = ((e.clientX - r.left) / r.width) * 2 - 1; ptr.y = -((e.clientY - r.top) / r.height) * 2 + 1; };
+    renderer.domElement.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return; setPtr(e); raycaster.setFromCamera(ptr, camera);
+      const hits = raycaster.intersectObjects(itemsGroup.children, true);
+      if (hits.length) {
+        const uid = hits[0].object.userData.uid;
+        if (uid) {
+          state.selectedUid = uid; draggingUid = uid; controls.enabled = false;
+          const it = state.items.find(x => x.uid === uid), pt = new THREE.Vector3();
+          raycaster.ray.intersectPlane(floorPlane, pt); dragOff.set(it.x - pt.x, 0, it.z - pt.z);
+          updateInspector();
+        }
+      }
+    });
+    renderer.domElement.addEventListener('pointermove', e => {
+      if (!draggingUid) return; setPtr(e); raycaster.setFromCamera(ptr, camera);
+      const pt = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(floorPlane, pt)) {
+        const it = state.items.find(x => x.uid === draggingUid); if (!it) return;
+        let nx = pt.x + dragOff.x, nz = pt.z + dragOff.z;
+        if (state.snap5cm) { nx = Math.round(nx / 0.05) * 0.05; nz = Math.round(nz / 0.05) * 0.05; }
+        it.x = Math.max(-1.45, Math.min(1.45, nx)); it.z = Math.max(0.05, Math.min(5.30, nz));
+        syncSelected();
+      }
+    });
+    window.addEventListener('pointerup', () => { if (draggingUid) { draggingUid = null; controls.enabled = true; } });
+
+    // Keyboard Controls
+    window.addEventListener('keydown', e => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      const it = state.items.find(x => x.uid === state.selectedUid); if (!it) return;
+      const step = e.shiftKey ? 0.01 : 0.05;
+      if (e.key === 'ArrowLeft') { it.x -= step; syncSelected(); }
+      else if (e.key === 'ArrowRight') { it.x += step; syncSelected(); }
+      else if (e.key === 'ArrowUp') { it.z -= step; syncSelected(); }
+      else if (e.key === 'ArrowDown') { it.z += step; syncSelected(); }
+      else if (e.key.toLowerCase() === 'q') { it.rot = (it.rot || 0) - 15; syncSelected(); }
+      else if (e.key.toLowerCase() === 'e') { it.rot = (it.rot || 0) + 15; syncSelected(); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { state.items = state.items.filter(x => x.uid !== it.uid); state.selectedUid = null; rebuildAllItems(); }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Init
+    buildRoom();
+    renderUI();
+    loadPreset('weg_a');
+    setCam('free');
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      // Auto cutaway for ceiling & front door wall
+      const p = camera.position;
+      ceilingGroup.visible = state.ceilingMode === 'ON' || (state.ceilingMode === 'AUTO' && p.y < ROOM_H - 0.05);
+      wallsFront.forEach(w => { w.visible = (p.z < ROOM_L - 0.05); });
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
